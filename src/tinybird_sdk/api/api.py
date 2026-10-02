@@ -6,8 +6,17 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 import math
 import time
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlencode, urljoin
+
+from tinybird.tb.client import (
+    AuthException,
+    CanNotBeDeletedException,
+    DoesNotExistException,
+    OperationCanNotBePerformed,
+    TimeoutException,
+    TinyB,
+)
 
 from .._http import (
     HTTPClientError,
@@ -298,22 +307,15 @@ class TinybirdApi:
         if not delete_condition:
             raise ValueError("'delete_condition' must be provided in options")
 
-        body = {"delete_condition": delete_condition}
-        dry_run = options.get("dry_run", api_options.get("dry_run"))
-        if dry_run is not None:
-            body["dry_run"] = str(dry_run).lower()
+        dry_run = bool(options.get("dry_run", api_options.get("dry_run")) or False)
 
-        response = self.request(
-            f"/v0/datasources/{datasource_name}/delete",
-            method="POST",
-            token=api_options.get("token"),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            body=urlencode(body),
-            timeout=options.get("timeout", api_options.get("timeout")),
+        client = self._tinyb_client(api_options.get("token"))
+        result = self._call_tinyb(
+            lambda: client.datasource_delete_rows(
+                datasource_name, delete_condition, dry_run=dry_run
+            )
         )
-        if not response.ok:
-            self._raise_for_error(response.status_code, response.text)
-        return response.json()
+        return result or {}
 
     def truncate_datasource(
         self,
@@ -321,23 +323,10 @@ class TinybirdApi:
         options: dict[str, Any] | None = None,
         api_options: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        options = options or {}
         api_options = api_options or {}
-        response = self.request(
-            f"/v0/datasources/{datasource_name}/truncate",
-            method="POST",
-            token=api_options.get("token"),
-            timeout=options.get("timeout", api_options.get("timeout")),
-        )
-        if not response.ok:
-            self._raise_for_error(response.status_code, response.text)
-
-        if not response.text.strip():
-            return {}
-        try:
-            return response.json()
-        except json.JSONDecodeError:
-            return {}
+        client = self._tinyb_client(api_options.get("token"))
+        result = self._call_tinyb(lambda: client.datasource_truncate(datasource_name))
+        return result or {}
 
     def sample_datasource(
         self,
@@ -369,26 +358,17 @@ class TinybirdApi:
         if rows is not None and max_bytes is not None:
             raise ValueError("'rows' and 'max_bytes' are mutually exclusive; pass only one")
 
-        payload: dict[str, Any] = {
-            "max_files": options.get("max_files", 1),
-            "full_export": bool(options.get("full_export", False)),
-        }
-        if rows is not None:
-            payload["rows"] = rows
-        if max_bytes is not None:
-            payload["max_bytes"] = max_bytes
-
-        response = self.request(
-            f"/v0/datasources/{datasource_name}/sample",
-            method="POST",
-            token=api_options.get("token"),
-            headers={"Content-Type": "application/json"},
-            body=json.dumps(payload),
-            timeout=options.get("timeout", api_options.get("timeout")),
+        client = self._tinyb_client(api_options.get("token"))
+        result = self._call_tinyb(
+            lambda: client.datasource_sample(
+                datasource_name,
+                max_files=options.get("max_files", 1),
+                rows=rows,
+                max_bytes=max_bytes,
+                full_export=bool(options.get("full_export", False)),
+            )
         )
-        if not response.ok:
-            self._raise_for_error(response.status_code, response.text)
-        return response.json()
+        return result or {}
 
     def create_token(
         self,
@@ -413,6 +393,27 @@ class TinybirdApi:
         if not response.ok:
             self._raise_for_error(response.status_code, response.text)
         return response.json()
+
+    def _tinyb_client(self, token: str | None = None) -> TinyB:
+        return TinyB(token=token or self._default_token, host=self._base_url)
+
+    def _call_tinyb(self, fn: Callable[[], Any]) -> Any:
+        # The installed Tinybird CLI client manages its own request timeout/retries,
+        # so `options`/`api_options` timeout overrides don't apply to delegated calls.
+        try:
+            return fn()
+        except AuthException as error:
+            raise TinybirdApiError(str(error), 403) from error
+        except DoesNotExistException as error:
+            raise TinybirdApiError(str(error), 404) from error
+        except OperationCanNotBePerformed as error:
+            raise TinybirdApiError(str(error), 400) from error
+        except CanNotBeDeletedException as error:
+            raise TinybirdApiError(str(error), 409) from error
+        except TimeoutException as error:
+            raise TinybirdApiError(str(error), 599) from error
+        except Exception as error:
+            raise TinybirdApiError(str(error), 0) from error
 
     def _timeout_seconds(self, timeout_ms: int | None) -> float:
         timeout = timeout_ms if timeout_ms is not None else self._default_timeout
