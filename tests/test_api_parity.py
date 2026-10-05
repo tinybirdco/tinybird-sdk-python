@@ -97,13 +97,11 @@ def test_sql_uses_text_plain_and_maps_errors(monkeypatch: pytest.MonkeyPatch) ->
         api.sql("SELECT 2")
 
 
-def test_append_delete_and_truncate_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_append_datasource_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     calls: list[tuple[str, dict[str, Any]]] = []
 
     def fake_fetch(url: str, **kwargs: Any) -> _FakeResponse:
         calls.append((url, kwargs))
-        if url.endswith("/truncate"):
-            return _FakeResponse(200, text="")
         return _FakeResponse(200, {"ok": True})
 
     monkeypatch.setattr(api_module, "tinybird_fetch", fake_fetch)
@@ -118,10 +116,48 @@ def test_append_delete_and_truncate_paths(monkeypatch: pytest.MonkeyPatch, tmp_p
     api.append_datasource("events", {"file": str(local_file)})
     assert "multipart/form-data;" in calls[1][1]["headers"]["Content-Type"]
 
-    api.delete_datasource("events", {"delete_condition": "id > 0"})
-    assert calls[2][0].endswith("/v0/datasources/events/delete")
+
+def test_delete_and_truncate_datasource_delegate_to_tinyb(monkeypatch: pytest.MonkeyPatch) -> None:
+    delete_calls: list[tuple[str, str, bool]] = []
+
+    def fake_delete_rows(
+        self: Any, datasource_name: str, delete_condition: str, dry_run: bool = False
+    ) -> dict[str, Any]:
+        delete_calls.append((datasource_name, delete_condition, dry_run))
+        return {"job_id": "job-1"}
+
+    monkeypatch.setattr(api_module.TinyB, "datasource_delete_rows", fake_delete_rows)
+
+    truncate_calls: list[str] = []
+
+    def fake_truncate(self: Any, datasource_name: str) -> None:
+        truncate_calls.append(datasource_name)
+        return None
+
+    monkeypatch.setattr(api_module.TinyB, "datasource_truncate", fake_truncate)
+
+    api = TinybirdApi({"base_url": "https://api.tinybird.co", "token": "p.token"})
+
+    result = api.delete_datasource("events", {"delete_condition": "id > 0", "dry_run": True})
+    assert result == {"job_id": "job-1"}
+    assert delete_calls == [("events", "id > 0", True)]
 
     assert api.truncate_datasource("events") == {}
+    assert truncate_calls == ["events"]
+
+
+def test_tinyb_errors_translate_to_tinybird_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tinybird.tb.client import DoesNotExistException
+
+    def fake_truncate(self: Any, datasource_name: str) -> None:
+        raise DoesNotExistException("not found")
+
+    monkeypatch.setattr(api_module.TinyB, "datasource_truncate", fake_truncate)
+
+    api = TinybirdApi({"base_url": "https://api.tinybird.co", "token": "p.token"})
+    with pytest.raises(TinybirdApiError) as exc:
+        api.truncate_datasource("missing")
+    assert exc.value.status_code == 404
 
 
 def test_append_requires_either_url_or_file() -> None:
