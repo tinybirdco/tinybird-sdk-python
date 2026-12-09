@@ -11,6 +11,16 @@ Define your datasources, pipes, and queries in Python and sync them directly to 
 pip install tinybird-sdk
 ```
 
+The runtime SDK depends only on `python-dotenv`. For the interactive `tinybird init` flow and
+commands delegated to the Tinybird CLI, install the CLI extra:
+
+```bash
+pip install "tinybird-sdk[cli]"
+```
+
+Existing CLI users upgrading to this version should use the extra to retain the
+CLI dependency. SDK-owned `generate` and `migrate` commands work without it.
+
 ## Development
 
 ```bash
@@ -352,8 +362,8 @@ jwt_token = result["token"]
 
 ## CLI Commands
 
-This package installs `tinybird` as a runtime dependency.
-`tinybird generate` is handled by this SDK; other commands are delegated to the Tinybird CLI.
+`tinybird generate` and `tinybird migrate` are handled by this SDK; other commands are delegated to the Tinybird CLI
+and require the CLI extra: `pip install "tinybird-sdk[cli]"`.
 
 ### `tinybird init`
 

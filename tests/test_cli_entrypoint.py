@@ -46,7 +46,8 @@ def test_run_installed_tinybird_cli_maps_system_exit_code(monkeypatch: pytest.Mo
 def test_run_installed_tinybird_cli_errors_when_dependency_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _mute_output(monkeypatch)
+    errors: list[str] = []
+    monkeypatch.setattr(cli_index.output, "error", errors.append)
     real_import = builtins.__import__
 
     def fake_import(name: str, *args, **kwargs):
@@ -56,6 +57,65 @@ def test_run_installed_tinybird_cli_errors_when_dependency_missing(
 
     monkeypatch.setattr(builtins, "__import__", fake_import)
     assert cli_index._run_installed_tinybird_cli(["build"]) == 1
+    assert 'pip install "tinybird-sdk[cli]"' in errors[0]
+
+
+def test_init_explains_missing_optional_cli_without_writing_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from tinybird_sdk.cli.commands.init import run_init
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args, **kwargs):
+        if name == "tinybird.tb.cli":
+            raise ModuleNotFoundError("No module named 'tinybird'", name="tinybird")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    result = run_init({"cwd": str(tmp_path)})
+    assert result.success is False
+    assert result.error is not None
+    assert 'pip install "tinybird-sdk[cli]"' in result.error
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_transitive_cli_dependency_keeps_original_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args, **kwargs):
+        if name == "tinybird.tb.cli":
+            raise ModuleNotFoundError("No module named 'some_dependency'", name="some_dependency")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(ModuleNotFoundError, match="some_dependency"):
+        cli_index._run_installed_tinybird_cli(["build"])
+
+
+def test_init_missing_transitive_cli_dependency_keeps_original_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    from tinybird_sdk.cli.commands.init import run_init
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args, **kwargs):
+        if name == "tinybird.tb.cli":
+            raise ModuleNotFoundError("No module named 'some_dependency'", name="some_dependency")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    result = run_init({"cwd": str(tmp_path)})
+    assert result.success is False
+    assert result.error is not None
+    assert "some_dependency" in result.error
+    assert 'pip install "tinybird-sdk[cli]"' not in result.error
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_cli_entrypoint_delegates_non_sdk_commands(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,8 +27,10 @@ def _exit_code_from_system_exit(error: SystemExit) -> int:
 def _run_installed_tinybird_cli(argv: list[str]) -> int:
     try:
         from tinybird.tb.cli import cli as upstream_cli
-    except ModuleNotFoundError:
-        output.error("Installed Tinybird CLI dependency is required but could not be imported.")
+    except ModuleNotFoundError as error:
+        if error.name and error.name not in {"tinybird", "tinybird.tb", "tinybird.tb.cli"}:
+            raise
+        output.error('This command requires the Tinybird CLI: pip install "tinybird-sdk[cli]"')
         return 1
 
     try:
