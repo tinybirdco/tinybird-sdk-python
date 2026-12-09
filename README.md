@@ -44,9 +44,11 @@ tinybird init
 
 This creates:
 - `tinybird.config.json` - Configuration file
-- `lib/datasources.py` - Define your datasources
-- `lib/pipes.py` - Define your pipes/endpoints
+- `lib/tinybird_resources.py` - Example datasources and pipes
 - `lib/client.py` - Your Tinybird client module
+- `main.py` - Example script that ingests and queries data
+
+If a `src/` folder exists, the files go to `src/lib/` instead. Use `--folder` to choose another location.
 
 ### 2. Configure your token
 
@@ -372,7 +374,7 @@ Initialize a new Tinybird project:
 ```bash
 tinybird init
 tinybird init --force
-tinybird init --skip-login
+tinybird init --folder src/tinybird
 ```
 
 ### `tinybird migrate`
@@ -389,17 +391,16 @@ tinybird migrate tinybird --dry-run
 
 ```bash
 tinybird dev
-tinybird dev --local
-tinybird dev --branch
+tinybird --local dev
+tinybird --branch=<name> dev
 ```
 
 ### `tinybird build`
 
 ```bash
 tinybird build
-tinybird build --dry-run
-tinybird build --local
-tinybird build --branch
+tinybird --local build
+tinybird --branch=<name> build
 ```
 
 ### `tinybird deploy`
@@ -414,7 +415,6 @@ tinybird deploy --allow-destructive-operations
 
 ```bash
 tinybird pull
-tinybird pull --output-dir ./tinybird-datafiles
 tinybird pull --force
 ```
 
@@ -427,16 +427,16 @@ tinybird login
 ### `tinybird branch`
 
 ```bash
-tinybird branch list
-tinybird branch status
-tinybird branch delete <name>
+tinybird branch ls
+tinybird branch create <name>
+tinybird branch rm <name>
 ```
 
 ### `tinybird info`
 
 ```bash
 tinybird info
-tinybird info --json
+tinybird --output json info
 ```
 
 ## Configuration
@@ -518,7 +518,7 @@ Use a local Tinybird container for development without affecting cloud workspace
 
    Or use CLI flag:
    ```bash
-   tinybird dev --local
+   tinybird --local dev
    ```
 
 ## Defining Resources
