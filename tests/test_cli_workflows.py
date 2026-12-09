@@ -114,3 +114,30 @@ def test_pull_migrate_and_dev_once_workflow(
     )
     dev_result = dev_cmd.run_dev({"cwd": str(tmp_path), "once": True})
     assert dev_result["success"] is True
+
+
+def test_init_main_template_imports_only_declared_dependencies() -> None:
+    import ast
+    import re
+    import sys
+    import tomllib
+
+    from tinybird_sdk.cli.commands.init import _main_template
+
+    tree = ast.parse(_main_template("lib.client"))
+    imported = {
+        (node.module or "").split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.level == 0
+    } | {
+        alias.name.split(".")[0]
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    declared = {re.split(r"[<>=!~ \[;]", d)[0] for d in pyproject["project"]["dependencies"]}
+    # Map import names to distribution names; `lib` is the user's own package.
+    import_to_dist = {"dotenv": "python-dotenv"}
+    third_party = imported - set(sys.stdlib_module_names) - {"lib"}
+    assert {import_to_dist.get(m, m) for m in third_party} <= declared
