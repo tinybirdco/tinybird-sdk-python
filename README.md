@@ -291,7 +291,8 @@ api.delete_datasource(
 # Truncate datasource
 api.truncate_datasource("events")
 
-# Execute raw SQL
+# Execute raw SQL. The parsed JSON result is returned: `FORMAT JSON` is appended
+# when the query has no FORMAT clause; an explicit FORMAT clause is kept as written.
 sql_result = api.sql("SELECT count() AS total FROM events")
 
 # Optional per-request token override

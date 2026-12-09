@@ -23,6 +23,163 @@ DEFAULT_TIMEOUT_MS = 30_000
 DEFAULT_INGEST_RETRY_503_BASE_DELAY_MS = 200
 DEFAULT_INGEST_RETRY_503_MAX_DELAY_MS = 3_000
 
+# (kind, start, end, bracket depth); kind is "word", "quoted", "string", "punct",
+# "template_expr" or "template_tag".
+_SqlToken = tuple[str, int, int, int]
+
+
+def _scan_template_delim(sql: str, start: int, close: str) -> int | None:
+    """Scan past a Tinybird template expression/tag ending with ``close``."""
+    i = start + 2
+    length = len(sql)
+    while i < length:
+        if sql.startswith(close, i):
+            return i + len(close)
+        char = sql[i]
+        if char in "'\"":
+            j = i + 1
+            while j < length:
+                if sql[j] == "\\":
+                    j += 2
+                elif sql[j] == char:
+                    j += 1
+                    break
+                else:
+                    j += 1
+            else:
+                return None
+            i = j
+        else:
+            i += 1
+    return None
+
+
+def _sql_tokens(sql: str, *, is_template: bool = False) -> list[_SqlToken] | None:
+    """Split SQL into significant tokens, skipping whitespace and comments.
+
+    Returns None when the text cannot be read with confidence (an unterminated
+    literal, comment, or template delimiter, or unbalanced brackets).
+    """
+    tokens: list[_SqlToken] = []
+    depth = 0
+    i = 0
+    length = len(sql)
+    while i < length:
+        char = sql[i]
+        if char.isspace():
+            i += 1
+        elif sql.startswith("--", i) or (
+            char == "#" and (i + 1 >= length or sql[i + 1].isspace() or sql[i + 1] == "!")
+        ):
+            newline = sql.find("\n", i)
+            i = length if newline == -1 else newline + 1
+        elif sql.startswith("/*", i):
+            nesting = 1
+            i += 2
+            while nesting:
+                if i >= length:
+                    return None
+                if sql.startswith("/*", i):
+                    nesting += 1
+                    i += 2
+                elif sql.startswith("*/", i):
+                    nesting -= 1
+                    i += 2
+                else:
+                    i += 1
+        elif is_template and sql.startswith("{#", i):
+            close = sql.find("#}", i + 2)
+            if close == -1:
+                return None
+            i = close + 2
+        elif is_template and sql.startswith("{{", i):
+            end_pos = _scan_template_delim(sql, i, "}}")
+            if end_pos is None:
+                return None
+            tokens.append(("template_expr", i, end_pos, depth))
+            i = end_pos
+        elif is_template and sql.startswith("{%", i):
+            end_pos = _scan_template_delim(sql, i, "%}")
+            if end_pos is None:
+                return None
+            tokens.append(("template_tag", i, end_pos, depth))
+            i = end_pos
+        elif char in "'\"`":
+            j = i + 1
+            while True:
+                if j >= length:
+                    return None
+                if sql[j] == "\\":
+                    j += 2
+                elif sql[j] == char and sql.startswith(char, j + 1):
+                    j += 2
+                elif sql[j] == char:
+                    break
+                else:
+                    j += 1
+            tokens.append(("string" if char == "'" else "quoted", i, j + 1, depth))
+            i = j + 1
+        elif char.isalnum() or char == "_":
+            j = i + 1
+            while j < length and (sql[j].isalnum() or sql[j] == "_"):
+                j += 1
+            tokens.append(("word", i, j, depth))
+            i = j
+        else:
+            if char in ")]}":
+                depth -= 1
+                if depth < 0:
+                    return None
+            tokens.append(("punct", i, i + 1, depth))
+            if char in "([{":
+                depth += 1
+            i += 1
+    return tokens if depth == 0 else None
+
+
+def _with_default_json_format(sql: str) -> str:
+    """Append ``FORMAT JSON`` unless the query already sets an output format.
+
+    Tinybird Query API documentation specifies selecting ``/v0/sql`` output
+    format via the SQL ``FORMAT`` clause (defaulting to TSV without one); a
+    ``format=JSON`` query parameter is undocumented. Literals, quoted
+    identifiers, SQL comments, and Tinybird ``%`` template comments/tags are
+    respected when looking for an existing clause; queries that already contain
+    a top-level ``FORMAT`` clause (including inside conditional template
+    branches) or cannot be read with confidence are sent unchanged.
+    """
+    is_template = sql.lstrip().startswith("%")
+    tokens = _sql_tokens(sql, is_template=is_template)
+    if not tokens:
+        return sql
+
+    def text(token: _SqlToken) -> str:
+        return sql[token[1] : token[2]]
+
+    statement = tokens[:-1] if text(tokens[-1]) == ";" else tokens
+    if not statement or any(text(token) == ";" for token in statement):
+        return sql
+    if is_template and len(statement) == 1 and text(statement[0]) == "%":
+        return sql
+
+    for index, token in enumerate(statement):
+        if token[0] != "word" or token[3] != 0 or text(token).upper() != "FORMAT":
+            continue
+        following = statement[index + 1 : index + 3]
+        if not following:
+            continue
+        if following[0][0] == "template_tag":
+            return sql
+        if following[0][0] in ("word", "quoted", "template_expr") and (
+            len(following) == 1
+            or text(following[1]).upper() == "SETTINGS"
+            or following[1][0] == "template_tag"
+        ):
+            return sql
+
+    end = statement[-1][2]
+    return f"{sql[:end]} FORMAT JSON{sql[end:]}"
+
 
 @dataclass(frozen=True, slots=True)
 class TinybirdApiConfig:
@@ -212,7 +369,7 @@ class TinybirdApi:
             method="POST",
             token=options.get("token"),
             headers={"Content-Type": "text/plain"},
-            body=sql,
+            body=_with_default_json_format(sql),
             timeout=options.get("timeout"),
         )
         if not response.ok:

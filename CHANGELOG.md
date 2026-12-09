@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `TinybirdApi.sql()` (and `client.sql()` / `project.sql()`) now returns the parsed JSON result for queries without a `FORMAT` clause instead of failing with `JSONDecodeError` on the TSV default. `FORMAT JSON` is appended to such queries; queries that already set a `FORMAT` are sent unchanged ([#38](https://github.com/tinybirdco/tinybird-sdk-python/issues/38)).
+
 ## [0.4.0] - 2026-06-29
 
 ### Added
