@@ -1193,6 +1193,7 @@ name = "tinybird-sdk"
 version = "0.4.0"
 source = { editable = "." }
 dependencies = [
+    { name = "python-dotenv" },
     { name = "tinybird" },
 ]
 
@@ -1205,7 +1206,10 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "tinybird", specifier = ">=4.6.0,<4.7.0" }]
+requires-dist = [
+    { name = "python-dotenv", specifier = ">=1.0.0" },
+    { name = "tinybird", specifier = ">=4.6.0,<4.7.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
