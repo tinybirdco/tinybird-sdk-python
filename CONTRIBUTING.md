@@ -14,6 +14,9 @@ uv sync --group dev
 uv run pre-commit install
 ```
 
+Use `uv sync --group dev --extra cli` when testing the real interactive Tinybird CLI.
+The test suite uses local fakes and can run without the CLI extra.
+
 ## Validation Workflow (must pass before PR)
 
 Run the same checks used in CI:

@@ -10,7 +10,6 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "python-dotenv>=1.0.0",
-    "tinybird>=4.6.0,<4.7.0",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -21,6 +20,9 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Software Development :: Libraries",
 ]
+
+[project.optional-dependencies]
+cli = ["tinybird>=4.6.0,<4.7.0"]
 
 [project.urls]
 Homepage = "https://github.com/tinybirdco/tinybird-sdk-python"

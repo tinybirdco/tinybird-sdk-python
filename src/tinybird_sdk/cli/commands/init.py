@@ -151,8 +151,12 @@ def _write_file(path: Path, content: str, force: bool) -> None:
 def _run_tinybird_cli_init(argv: list[str]) -> int:
     try:
         from tinybird.tb.cli import cli as upstream_cli
-    except ModuleNotFoundError:
-        return 1
+    except ModuleNotFoundError as error:
+        if error.name and error.name not in {"tinybird", "tinybird.tb", "tinybird.tb.cli"}:
+            raise
+        raise ModuleNotFoundError(
+            'This command requires the Tinybird CLI: pip install "tinybird-sdk[cli]"'
+        ) from error
 
     try:
         upstream_cli.main(args=argv, prog_name="tinybird")
