@@ -303,7 +303,7 @@ api.delete_datasource(
 # Truncate datasource
 api.truncate_datasource("events")
 
-# Execute raw SQL
+# Execute raw SQL (returns parsed JSON; sends X-ClickHouse-Format: JSON by default)
 sql_result = api.sql("SELECT count() AS total FROM events")
 
 # Optional per-request token override

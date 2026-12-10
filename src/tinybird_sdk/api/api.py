@@ -211,13 +211,43 @@ class TinybirdApi:
             "/v0/sql",
             method="POST",
             token=options.get("token"),
-            headers={"Content-Type": "text/plain"},
+            headers={"Content-Type": "text/plain", "X-ClickHouse-Format": "JSON"},
             body=sql,
             timeout=options.get("timeout"),
         )
         if not response.ok:
             self._raise_for_error(response.status_code, response.text)
-        return response.json()
+
+        content_type = next(
+            (v for k, v in response.headers.items() if k.lower() == "content-type"),
+            None,
+        )
+        if content_type is not None:
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            if media_type != "application/json" and not media_type.endswith("+json"):
+                raise TinybirdApiError(
+                    f"Expected JSON response from /v0/sql, got {content_type!r}. "
+                    "Remove any non-JSON FORMAT clause or use api.request('/v0/sql', ...) directly.",
+                    response.status_code,
+                    response.text,
+                )
+
+        try:
+            parsed = response.json()
+        except json.JSONDecodeError as error:
+            raise TinybirdApiError(
+                f"Failed to parse JSON response from /v0/sql: {error}",
+                response.status_code,
+                response.text,
+            ) from error
+
+        if not isinstance(parsed, dict):
+            raise TinybirdApiError(
+                f"Expected JSON object from /v0/sql, got {type(parsed).__name__}.",
+                response.status_code,
+                response.text,
+            )
+        return parsed
 
     def append_datasource(
         self,
