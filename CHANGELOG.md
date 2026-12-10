@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Changed
 
 - **Breaking:** Moved the Tinybird CLI dependency to the optional `cli` extra. Runtime-only installations depend only on `python-dotenv`; existing CLI users should install `tinybird-sdk[cli]`. Commands requiring the missing extra now show an installation hint before initializing project files.
