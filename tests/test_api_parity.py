@@ -83,7 +83,12 @@ def test_ingest_batch_serializes_events_and_wait_default(monkeypatch: pytest.Mon
 def test_sql_uses_text_plain_and_maps_errors(monkeypatch: pytest.MonkeyPatch) -> None:
     def ok_fetch(_url: str, **kwargs: Any) -> _FakeResponse:
         assert kwargs["headers"]["Content-Type"] == "text/plain"
-        return _FakeResponse(200, {"data": [{"x": 1}]})
+        assert kwargs["headers"]["X-ClickHouse-Format"] == "JSON"
+        return _FakeResponse(
+            200,
+            {"data": [{"x": 1}]},
+            headers={"Content-Type": "application/json; charset=UTF-8"},
+        )
 
     monkeypatch.setattr(api_module, "tinybird_fetch", ok_fetch)
     api = TinybirdApi({"base_url": "https://api.tinybird.co", "token": "p.token"})
@@ -95,6 +100,49 @@ def test_sql_uses_text_plain_and_maps_errors(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(api_module, "tinybird_fetch", bad_fetch)
     with pytest.raises(TinybirdApiError, match="denied"):
         api.sql("SELECT 2")
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("text/tab-separated-values; charset=UTF-8", "1\n"),
+        ("text/csv; charset=UTF-8", "1,2\n"),
+        ("application/octet-stream", "\x01\x01"),
+    ],
+)
+def test_sql_rejects_non_json_content_type(
+    monkeypatch: pytest.MonkeyPatch, content_type: str, body: str
+) -> None:
+    def non_json_fetch(_url: str, **_kwargs: Any) -> _FakeResponse:
+        return _FakeResponse(200, text=body, headers={"Content-Type": content_type})
+
+    monkeypatch.setattr(api_module, "tinybird_fetch", non_json_fetch)
+    api = TinybirdApi({"base_url": "https://api.tinybird.co", "token": "p.token"})
+    with pytest.raises(TinybirdApiError, match="Expected JSON response"):
+        api.sql("SELECT 1 AS x FORMAT CSV")
+
+
+def test_sql_rejects_non_object_json_or_decode_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _RawResponse:
+        status_code = 200
+        ok = True
+        headers: dict[str, str] = {}
+
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def json(self) -> Any:
+            return json.loads(self.text)
+
+    api = TinybirdApi({"base_url": "https://api.tinybird.co", "token": "p.token"})
+
+    monkeypatch.setattr(api_module, "tinybird_fetch", lambda _u, **_kw: _RawResponse("1\n"))
+    with pytest.raises(TinybirdApiError, match="Expected JSON object"):
+        api.sql("SELECT 1 AS x")
+
+    monkeypatch.setattr(api_module, "tinybird_fetch", lambda _u, **_kw: _RawResponse("1\t2\n"))
+    with pytest.raises(TinybirdApiError, match="Failed to parse JSON"):
+        api.sql("SELECT 1 AS x, 2 AS y")
 
 
 def test_append_delete_and_truncate_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
