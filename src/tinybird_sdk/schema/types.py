@@ -83,7 +83,7 @@ class TypeValidator:
 class _TypeFactory:
     @staticmethod
     def _escape_enum_value(value: str) -> str:
-        return value.replace("'", "\\'")
+        return value.replace("'", "''")
 
     def string(self) -> TypeValidator:
         return TypeValidator(str, "String")

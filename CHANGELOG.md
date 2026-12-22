@@ -7,6 +7,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Fixed
+
+- Column defaults that Tinybird could not parse are now generated correctly: strings with an apostrophe are written as `'it''s'`, lists as `array(...)`, dicts on `Map` columns as `map(...)`, and dicts on `JSON` columns as a quoted JSON string. Enum values with an apostrophe are escaped the same way.
+
 ## [0.5.0] - 2026-12-10
 
 ### Changed

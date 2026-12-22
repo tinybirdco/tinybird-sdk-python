@@ -23,7 +23,7 @@ class GeneratedDatasource:
 
 
 def _escape_sql_string(value: str) -> str:
-    return value.replace("'", "\\'")
+    return value.replace("'", "''")
 
 
 def _format_default_value(value: Any, tinybird_type: str) -> str:
@@ -42,8 +42,26 @@ def _format_default_value(value: Any, tinybird_type: str) -> str:
     if isinstance(value, date):
         return f"'{value.isoformat()}'"
     if isinstance(value, (list, dict)):
-        return json.dumps(value)
+        return _format_collection_default(value, tinybird_type)
     return f"'{_escape_sql_string(str(value))}'"
+
+
+def _format_collection_default(value: list[Any] | dict[Any, Any], tinybird_type: str) -> str:
+    # Datafiles do not accept `[a, b]` or `{...}` as a default, so arrays and maps are
+    # written as function calls and JSON documents as a quoted string.
+    if not any(name in tinybird_type for name in ("Array(", "Map(", "Tuple(")):
+        document = json.dumps(value).replace("\\", "\\\\")
+        return f"'{_escape_sql_string(document)}'"
+    if isinstance(value, dict):
+        entries = [item for pair in value.items() for item in pair]
+        return f"map({_format_collection_items(entries, tinybird_type)})"
+    if not value:
+        return "[]"
+    return f"array({_format_collection_items(value, tinybird_type)})"
+
+
+def _format_collection_items(items: list[Any], tinybird_type: str) -> str:
+    return ", ".join(_format_default_value(item, tinybird_type) for item in items)
 
 
 def _generate_column_line(
