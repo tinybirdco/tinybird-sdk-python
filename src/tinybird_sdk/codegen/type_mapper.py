@@ -4,7 +4,10 @@ import re
 
 
 def _parse_enum_values(enum_content: str) -> list[str]:
-    return [match.group(1) for match in re.finditer(r"'([^']+)'\s*=\s*\d+", enum_content)]
+    return [
+        match.group(1).replace("\\'", "'").replace("''", "'")
+        for match in re.finditer(r"'((?:[^'\\]|\\.|'')+)'\s*=\s*\d+", enum_content)
+    ]
 
 
 def clickhouse_type_to_validator(ch_type: str) -> str:

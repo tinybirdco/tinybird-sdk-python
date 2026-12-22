@@ -3,8 +3,10 @@ from __future__ import annotations
 import pytest
 
 from tinybird_sdk import define_datasource, define_kafka_connection, get_modifiers, t
+from tinybird_sdk.codegen.type_mapper import clickhouse_type_to_validator
 from tinybird_sdk.generator.connection import generate_connection
 from tinybird_sdk.generator.datasource import generate_datasource
+from tinybird_sdk.migrate.parser_utils import parse_literal_from_datafile
 
 
 def test_generate_connection_includes_kafka_schema_registry_url() -> None:
@@ -162,3 +164,40 @@ def test_generate_datasource_emits_unquoted_default_expression() -> None:
 def test_type_validator_default_expr_rejects_empty_expression() -> None:
     with pytest.raises(ValueError, match="Default expression cannot be empty."):
         t.uuid().default_expr("   ")
+
+
+@pytest.mark.parametrize(
+    ("validator", "value", "expected"),
+    [
+        (t.string(), "it's", "DEFAULT 'it''s'"),
+        (t.array(t.string()), ["it's", "app"], "DEFAULT array('it''s', 'app')"),
+        (t.array(t.string()), ["web", "app"], "DEFAULT array('web', 'app')"),
+        (t.array(t.int32()), [1, 2], "DEFAULT array(1, 2)"),
+        (t.array(t.string()), [], "DEFAULT []"),
+        (t.array(t.array(t.int32())), [[1, 2], [3]], "DEFAULT array(array(1, 2), array(3))"),
+        (t.map(t.string(), t.int32()), {"a": 1, "b": 2}, "DEFAULT map('a', 1, 'b', 2)"),
+        (t.json(), {"plan": "free", "seats": 1}, """DEFAULT '{"plan": "free", "seats": 1}'"""),
+        (t.json(), {"text": "a\nb"}, """DEFAULT '{"text": "a\\\\nb"}'"""),
+    ],
+)
+def test_generate_datasource_emits_parseable_defaults(validator, value, expected) -> None:
+    datasource = define_datasource(
+        "events", {"schema": {"id": t.string(), "extra": validator.default(value)}}
+    )
+
+    generated = generate_datasource(datasource)
+    assert f"`json:$.extra` {expected}\n" in generated.content
+
+
+def test_default_with_apostrophe_survives_migration() -> None:
+    assert parse_literal_from_datafile("'it''s'") == "it's"
+    assert parse_literal_from_datafile("'it\\'s'") == "it's"
+
+
+def test_enum_value_with_apostrophe_survives_migration() -> None:
+    generated = t.enum8("it's", "ok")._tinybirdType
+    assert generated == "Enum8('it''s' = 1, 'ok' = 2)"
+
+    expected = """t.enum8("it's", 'ok')"""
+    assert clickhouse_type_to_validator(generated) == expected
+    assert clickhouse_type_to_validator("Enum8('it\\'s' = 1, 'ok' = 2)") == expected

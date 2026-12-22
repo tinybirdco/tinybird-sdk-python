@@ -87,7 +87,7 @@ def parse_literal_from_datafile(
     if trimmed == "0":
         return False
     if trimmed.startswith("'") and trimmed.endswith("'"):
-        return trimmed[1:-1].replace("\\'", "'")
+        return trimmed[1:-1].replace("\\'", "'").replace("''", "'")
     if (trimmed.startswith("{") and trimmed.endswith("}")) or (
         trimmed.startswith("[") and trimmed.endswith("]")
     ):
